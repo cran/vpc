@@ -11,7 +11,7 @@
 #' @param n_bins number of bins to use; either a positive integer or "auto". For
 #'   "density" the function might not return a solution with the exact number of
 #'   bins.
-#' @param verbose show warnings and other messages (TRUE or FALSE)
+#' @param verbose show debugging information (TRUE or FALSE)
 #' @param ... arguments passed on to underlying binning functions
 #' @return A vector of bin separators
 #' @export
@@ -31,7 +31,7 @@ auto_bin.numeric <- function(dat, type = "kmeans", n_bins = 8, verbose = FALSE, 
   # use R's native binning approaches?
   if(!is.null(type) && type %in% c("jenks", "kmeans", "pretty", "quantile", "hclust", "sd", "bclust", "fisher")) {
     suppressWarnings({
-      if(class(n_bins) != "numeric" | is.null(n_bins)) {
+      if(! inherits(n_bins, "numeric") | is.null(n_bins)) {
         bins <- classInt::classIntervals(dat, style = type)
       } else {
         bins <- classInt::classIntervals(dat, n = n_bins, style = type)
@@ -103,11 +103,11 @@ find_nadirs <- function (x, thresh = 0) {
 }
 
 #' Function to bin data based on a vector of bin separators, e.g. for use in VPC
-#' 
+#'
 #' @param x data
 #' @param bins numeric vector specifying bin separators
 #' @param idv variable in the data specifies the independent variable (e.g. "time")
-#' @param labeled whether a labeled factor instead of integers should be returned 
+#' @param labeled whether a labeled factor instead of integers should be returned
 #' @export
 bin_data <- function(x, bins = c(0, 3, 5, 7), idv = "time", labeled = F) {
   if(!labeled) {

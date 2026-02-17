@@ -1,7 +1,7 @@
 #' Compute KMMC statistics
-#' 
+#'
 #' Kaplan-Meier Mean Covariate plots are a simulation-based diagnostic to study the influence of covariates and identify potential model misspecification.
-#' 
+#'
 #' @param dat data.frame with events
 #' @param strat vector of stratification variables
 #' @param reverse_prob reverse the probability (i.e. return `1-probability`)?
@@ -13,7 +13,7 @@ compute_kmmc <- function(dat, strat = NULL, reverse_prob = FALSE, kmmc = "DOSE")
     strats <- unique(dat[[strat]])
     tmp <- c()
     for (i in seq(strats)) {
-      summid <- dat %>% dplyr::group_by_("id") %>% dplyr::mutate(covt = mean(kmmc))
+      summid <- dat %>% dplyr::group_by(.data$id) %>% dplyr::mutate(covt = mean(kmmc))
       t <- unique(summid$time)
       km_fit <- data.frame(time = t[order(t)], surv=1)
       for (j in seq(km_fit$time)) {

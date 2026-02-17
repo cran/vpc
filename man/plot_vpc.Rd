@@ -36,10 +36,10 @@ plot_vpc(
 
 \item{title}{title}
 
-\item{verbose}{verbosity (T/F)}
+\item{verbose}{show debugging information (TRUE or FALSE)}
 }
 \description{
-This function performs no parsing of data, it just plots the already calculated statistics generated using one of the 
+This function performs no parsing of data, it just plots the already calculated statistics generated using one of the
 `vpc` functions.
 }
 \examples{
@@ -50,5 +50,5 @@ vpc_db <- vpc(sim = simple_data$sim, obs = simple_data$obs, vpcdb = TRUE)
 plot_vpc(vpc_db, title = "My new vpc", x = "Custom x label")
 }
 \seealso{
-\link{sim_data}, \link{vpc_cens}, \link{vpc_tte}, \link{vpc_cat}
+\link{vpc_cens}, \link{vpc_tte}, \link{vpc_cat}
 }
