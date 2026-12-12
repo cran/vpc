@@ -24,6 +24,8 @@ vpc_vpc(
   stratify = NULL,
   pred_corr = FALSE,
   pred_corr_lower_bnd = 0,
+  pred_corr_method = c("multiplicative", "additive"),
+  ltbs = FALSE,
   pi = c(0.05, 0.95),
   ci = c(0.05, 0.95),
   uloq = NULL,
@@ -40,7 +42,9 @@ vpc_vpc(
   labeller = NULL,
   vpcdb = FALSE,
   verbose = FALSE,
-  ...
+  sim_ref = NULL,
+  ...,
+  bin_by_strata = FALSE
 )
 }
 \arguments{
@@ -54,10 +58,21 @@ vpc_vpc(
 
 \item{bins}{either "density", "time", or "data", "none", or one of the
 approaches available in classInterval() such as "jenks" (default) or
-"pretty", or a numeric vector specifying the bin separators.}
+"pretty", or a numeric vector specifying the bin separators. For \code{vpc()}
+and \code{vpc_cens()}, when binning
+by stratum (see \code{bin_by_strata}), \code{bins} can also be a list
+with one element (a binning method or numeric vector of bin separators)
+per stratum. The list should be named by stratum (the value of the
+stratification variable, or for two stratification variables the two
+values separated by a comma and a space, e.g. \code{"1, female"}, with
+missing values shown as \code{"<NA>"} and commas or backslashes within
+values escaped by a backslash), or
+be unnamed with one element per stratum in the order of the strata.}
 
 \item{n_bins}{when using the "auto" binning method, what number of bins to
-aim for}
+aim for. When binning by stratum (\code{vpc()} and \code{vpc_cens()}),
+this can also be a list or vector with
+one value per stratum (named or ordered as for \code{bins}).}
 
 \item{bin_mid}{either "mean" for the mean of all timepoints (default) or "middle" to use the average of the bin boundaries.}
 
@@ -67,13 +82,43 @@ aim for}
 
 \item{software}{name of software platform using (e.g. nonmem, phoenix)}
 
-\item{show}{what to show in VPC (obs_dv, obs_ci, pi, pi_as_area, pi_ci, obs_median, sim_median, sim_median_ci)}
+\item{show}{what to show in VPC (obs_dv, obs_ci, pi, pi_as_area, pi_ci,
+obs_median, sim_median, sim_median_ci, outlier_areas). \code{outlier_areas}
+(default \code{FALSE}) highlights the areas where an observed percentile falls
+outside the confidence interval of the corresponding simulated percentile
+(the "red areas" in Monolix VPCs). For \code{vpc_cens()} and
+\code{vpc_cat()}, this is the observed fraction (below LOQ, or per
+category) compared to the CI of the simulated fraction. Styled with the
+\code{outlier_fill} and \code{outlier_alpha} elements of
+\code{vpc_theme}.}
 
 \item{stratify}{character vector of stratification variables. Only 1 or 2 stratification variables can be supplied.}
 
 \item{pred_corr}{perform prediction-correction?}
 
 \item{pred_corr_lower_bnd}{lower bound for the prediction-correction}
+
+\item{pred_corr_method}{Form of the prediction-correction applied when
+\code{pred_corr = TRUE}: \code{"multiplicative"} (default; Bergstrand et
+al., AAPS J 2011, optionally using \code{pred_corr_lower_bnd}) or
+\code{"additive"}. The additive form is intended for
+log-transform-both-sides (LTBS) models, and computes \code{dv + (pred_bin -
+pred)}, where \code{pred_bin} is the median prediction in the bin. It
+assumes that \code{dv} and \code{pred} in both the observed and simulated
+data are \emph{already on the log scale}; no transformation is performed
+internally, so correction, quantiles and plot are all on the log scale.
+Consequently, \code{log_y} cannot be used together with it, and
+\code{pred_corr_lower_bnd} is ignored. Note that for many LTBS workflows,
+the default multiplicative correction on linear-scale data combined with
+\code{log_y = TRUE} is already adequate; use the additive form when the
+correction specifically needs to be evaluated on the log scale.
+For reference-correction (\code{sim_ref}), \code{"additive"} (or
+\code{ltbs = TRUE}) likewise indicates that \code{dv} and \code{pred}
+are on the log scale, and selects the log-scale equations (Eq. 3/4 of
+Ibrahim et al. 2025).}
+
+\item{ltbs}{Convenience alias: \code{TRUE} is equivalent to
+\code{pred_corr_method = "additive"}.}
 
 \item{pi}{simulated prediction interval to plot. Default is c(0.05, 0.95),}
 
@@ -108,13 +153,75 @@ columns (\code{"free_y"}), or both rows and columns (\code{"free"})?}
 \item{vpcdb}{Boolean whether to return the underlying vpcdb rather than the plot}
 
 \item{verbose}{show debugging information (TRUE or FALSE)}
+
+\item{sim_ref}{simulations of a reference dataset, for a reference-corrected
+VPC (rcVPC). Same format, columns and record order as \code{sim}, but
+simulated from a dataset in which selected independent variables (dose,
+covariates, time, ...) were set to reference values. Providing
+\code{sim_ref} enables reference-correction (Ibrahim et al., AAPS J 2025,
+\doi{10.1208/s12248-025-01065-2}): observed and simulated DV are normalized
+to the population prediction (\code{pred} column) and variability of the
+reference dataset, per record and before binning. Records are matched by
+position, so \code{obs} and every replicate in \code{sim} and
+\code{sim_ref} must contain the same records in the same order. The lower
+bound is taken from \code{pred_corr_lower_bnd}. The correction is
+undefined for DV at or below the lower bound (e.g. DV <= 0 with the
+default bound of 0); such records are excluded with a warning, also when
+\code{log_y = TRUE} (they are not set to \code{log_y_min}). A correction without the
+variability component (Eq. 1 only) can be done manually by multiplying DV
+in \code{obs} and \code{sim} by \code{PRED_REF / PRED} before calling
+\code{vpc()}.}
+
+\item{bin_by_strata}{Determine the bins separately for each stratum
+(\code{TRUE}), or use the same bins for all strata (\code{FALSE},
+default)? When \code{TRUE}, automatic binning methods are applied to the
+data of each stratum separately. Specifying \code{bins} as a list
+implies \code{bin_by_strata = TRUE}. Missing values of the
+stratification variable form their own stratum (with an \code{NA} name
+in the returned list of bins; for manual bins, use an \code{NA} name or,
+when no stratum has the literal value \code{"NA"}, the name
+\code{"NA"}).
+Binning by stratum is available for all automatic binning methods except
+\code{"percentiles"} (which labels the bins by their interval instead of
+plotting them on the numeric scale of the independent variable).}
 }
 \value{
-a list containing calculated VPC information (when vpcdb=TRUE), or a ggplot2 object (default)
+a list containing calculated VPC information (when vpcdb=TRUE), or a ggplot2 object (default).
+  In the vpcdb, censored values (below \code{lloq} or above \code{uloq}) are
+  \code{NA} in \code{obs$dv}, and also in \code{sim$dv} with prediction- or
+  reference-correction. Without correction, simulated values are kept as is
+  (they are used for the prediction intervals).
 }
 \description{
 Creates a VPC plot from observed and simulation data
 }
+\section{Prediction-correction with censored data}{
+ When \code{pred_corr =
+  TRUE} is combined with \code{lloq} or \code{uloq}, the following steps are
+  performed, identically for observed and simulated data:
+  \enumerate{
+    \item Values below \code{lloq} (or above \code{uloq}) are flagged as
+    censored based on the \emph{uncorrected} DV.
+    \item The median prediction per bin (\code{pred_bin}) is calculated
+    from the predictions of \emph{all} records in the bin, including
+    censored ones.
+    \item Only non-censored values are prediction-corrected.
+    \item Percentiles are calculated per bin (and per simulation) with the
+    censored values retained and ranked below (\code{lloq}) or above
+    (\code{uloq}) all non-censored values, i.e. they are not dropped. The
+    corrected values are not compared to the limit of quantification again.
+    Percentiles that fall within the censored part of the distribution are
+    returned as \code{NA} and not shown.
+  }
+  Since prediction-corrected values are no longer on the scale of the limit
+  of quantification, the LLOQ/ULOQ line is not drawn. Note that percentiles
+  are calculated using \code{stats::quantile()} with its default method
+  (\code{type = 7}), which may differ from other software (e.g. PsN).
+  Reference-correction (\code{sim_ref}) handles censored data the same
+  way, except that simulated values are censored after correction, so that
+  the variability correction is based on all simulated data.
+}
+
 \examples{
 
 ## See vpc.ronkeizer.com for more documentation and examples
@@ -123,6 +230,13 @@ library(vpc)
 # Basic commands:
 vpc(sim = simple_data$sim, obs = simple_data$obs)
 vpc(sim = simple_data$sim, obs = simple_data$obs, lloq = 20)
+
+# Reference-corrected VPC: `sim_ref` holds simulations of a reference
+# dataset (same records, with e.g. dose and covariates set to reference
+# values), including the population prediction in the `pred` column.
+\dontrun{
+vpc(sim = sim, obs = obs, sim_ref = sim_ref)
+}
 
 }
 \seealso{

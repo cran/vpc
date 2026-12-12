@@ -32,7 +32,8 @@ vpc_tte(
   facet = "wrap",
   labeller = NULL,
   verbose = FALSE,
-  vpcdb = FALSE
+  vpcdb = FALSE,
+  ci_sim = c(0.05, 0.95)
 )
 }
 \arguments{
@@ -56,10 +57,21 @@ and specify that as independent variable to the vpc_tte() function.}
 
 \item{bins}{either "density", "time", or "data", "none", or one of the
 approaches available in classInterval() such as "jenks" (default) or
-"pretty", or a numeric vector specifying the bin separators.}
+"pretty", or a numeric vector specifying the bin separators. For \code{vpc()}
+and \code{vpc_cens()}, when binning
+by stratum (see \code{bin_by_strata}), \code{bins} can also be a list
+with one element (a binning method or numeric vector of bin separators)
+per stratum. The list should be named by stratum (the value of the
+stratification variable, or for two stratification variables the two
+values separated by a comma and a space, e.g. \code{"1, female"}, with
+missing values shown as \code{"<NA>"} and commas or backslashes within
+values escaped by a backslash), or
+be unnamed with one element per stratum in the order of the strata.}
 
 \item{n_bins}{when using the "auto" binning method, what number of bins to
-aim for}
+aim for. When binning by stratum (\code{vpc()} and \code{vpc_cens()}),
+this can also be a list or vector with
+one value per stratum (named or ordered as for \code{bins}).}
 
 \item{software}{name of software platform using (e.g. nonmem, phoenix)}
 
@@ -75,13 +87,21 @@ aim for}
 
 \item{stratify_color}{character vector of stratification variables. Only 1 stratification variable can be supplied, cannot be used in conjunction with `stratify`.}
 
-\item{ci}{confidence interval to plot. Default is (0.05, 0.95)}
+\item{ci}{confidence interval for the Kaplan-Meier estimate of the observed data (shown when `show = list(obs_ci = TRUE)`). Default is (0.05, 0.95)}
 
 \item{xlab}{label for x axis}
 
 \item{ylab}{label for y axis}
 
-\item{show}{what to show in VPC (obs_dv, obs_ci, pi, pi_as_area, pi_ci, obs_median, sim_median, sim_median_ci)}
+\item{show}{what to show in VPC (obs_dv, obs_ci, pi, pi_as_area, pi_ci,
+obs_median, sim_median, sim_median_ci, outlier_areas). \code{outlier_areas}
+(default \code{FALSE}) highlights the areas where an observed percentile falls
+outside the confidence interval of the corresponding simulated percentile
+(the "red areas" in Monolix VPCs). For \code{vpc_cens()} and
+\code{vpc_cat()}, this is the observed fraction (below LOQ, or per
+category) compared to the CI of the simulated fraction. Styled with the
+\code{outlier_fill} and \code{outlier_alpha} elements of
+\code{vpc_theme}.}
 
 \item{as_percentage}{Show y-scale from 0-100 percent? TRUE by default, if FALSE then scale from 0-1.}
 
@@ -98,6 +118,8 @@ aim for}
 \item{verbose}{show debugging information (TRUE or FALSE)}
 
 \item{vpcdb}{Boolean whether to return the underlying vpcdb rather than the plot}
+
+\item{ci_sim}{quantiles of the Kaplan-Meier curves from the simulated data that define the simulated confidence interval (shaded area). Default is (0.05, 0.95), i.e. a 90\% interval.}
 }
 \value{
 a list containing calculated VPC information (when vpcdb=TRUE), or a ggplot2 object (default)

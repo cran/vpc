@@ -1,7 +1,7 @@
 Package: vpc
 Title: Create Visual Predictive Checks
-Version: 1.2.4
-Date: 2026-02-10
+Version: 1.3.11
+Date: 2026-12-11
 Authors@R: 
   c(
     person("Ron", "Keizer", email="ron@insight-rx.com", role=c("aut", "cre")),
@@ -15,13 +15,13 @@ Imports: classInt, dplyr, ggplot2, MASS, readr, rlang, stringr,
 License: MIT + file LICENSE
 LazyData: true
 URL: https://github.com/ronkeizer/vpc
-Suggests: covr, knitr, testthat (>= 3.0.0)
-RoxygenNote: 7.3.3
+Suggests: covr, knitr, testthat (>= 3.0.0), vdiffr (>= 1.0.0)
 Encoding: UTF-8
 Config/testthat/edition: 3
+Config/roxygen2/version: 8.1.0
 NeedsCompilation: no
-Packaged: 2026-02-13 02:45:41 UTC; ronkeizer
+Packaged: 2026-12-11 22:07:31 UTC; ron
 Author: Ron Keizer [aut, cre],
   Bill Denney [aut] (ORCID: <https://orcid.org/0000-0002-5759-428X>)
 Repository: CRAN
-Date/Publication: 2026-02-17 07:20:02 UTC
+Date/Publication: 2026-12-12 05:40:02 UTC

@@ -18,6 +18,7 @@
 \alias{geom_sim_pi_as_area_tte}
 \alias{geom_sim_pi_continuous}
 \alias{geom_sim_pi_ci_continuous}
+\alias{geom_outlier_areas_continuous}
 \alias{facet_continuous}
 \alias{facet_tte}
 \alias{guides_stratify_color}
@@ -25,7 +26,7 @@
 \alias{scale_y_log10_vpc}
 \title{A collection of internal ggplot helpers for VPC plotting}
 \usage{
-geom_bin_sep(bins, show, vpc_theme)
+geom_bin_sep(bins, show, vpc_theme, color = NULL)
 
 geom_hline_loq(data, vpc_theme)
 
@@ -57,6 +58,15 @@ geom_sim_pi_continuous(data, show, vpc_theme)
 
 geom_sim_pi_ci_continuous(data, show, smooth, vpc_theme, what = c("q5", "q95"))
 
+geom_outlier_areas_continuous(
+  data,
+  show,
+  smooth,
+  vpc_theme,
+  log_x = FALSE,
+  log_y = FALSE
+)
+
 facet_continuous(data)
 
 facet_tte(data)
@@ -69,17 +79,24 @@ scale_y_log10_vpc(show)
 }
 \arguments{
 \item{bins}{Numeric vector of bin separators (if logical value, geom_blank is
-returned)}
+returned), or a data.frame with the bin separators in column \code{x} and
+the stratification columns (for bins that differ by stratum)}
 
 \item{show}{Should the geom be shown? (TRUE/FALSE)}
 
 \item{vpc_theme}{The theme to use}
+
+\item{color}{name of the color stratification variable (or \code{NULL})}
 
 \item{data}{The vpcdb object}
 
 \item{smooth}{"smooth" the VPC (connect bin midpoints) or show bins as rectangular boxes. Default is TRUE.}
 
 \item{what}{Which interval should be shown (low = "q5" or high = "q95")}
+
+\item{log_x}{Boolean indicting whether x-axis should be shown as logarithmic. Default is FALSE.}
+
+\item{log_y}{Boolean indicting whether y-axis should be shown as logarithmic. Default is FALSE.}
 }
 \description{
 A collection of internal ggplot helpers for VPC plotting
@@ -97,7 +114,8 @@ A collection of internal ggplot helpers for VPC plotting
 \item \code{geom_obs_ci_tte()}: Show confidence interval for observed, time-to-event
 data
 
-\item \code{geom_obs_dv_continuous()}: Show observed data points
+\item \code{geom_obs_dv_continuous()}: Show observed data points (censored values, stored
+as \code{-Inf}/\code{Inf} or \code{NA}, are not shown)
 
 \item \code{geom_obs_km()}: Show observed Kaplan-Meier line
 
@@ -125,6 +143,10 @@ continuous data
 
 \item \code{geom_sim_pi_ci_continuous()}: Show simulated prediction interval confidence interval
 areas for continuous data
+
+\item \code{geom_outlier_areas_continuous()}: Show areas where the observed percentiles fall
+outside the confidence interval of the simulated percentiles (continuous
+data)
 
 \item \code{facet_continuous()}: Facet continuous data by stratification factors
 

@@ -4,7 +4,15 @@
 #' `vpc` functions.
 #'
 #' @param db object created using the `vpc` function
-#' @param show what to show in VPC (obs_dv, obs_ci, pi, pi_as_area, pi_ci, obs_median, sim_median, sim_median_ci)
+#' @param show what to show in VPC (obs_dv, obs_ci, pi, pi_as_area, pi_ci,
+#'   obs_median, sim_median, sim_median_ci, outlier_areas). \code{outlier_areas}
+#'   (default \code{FALSE}) highlights the areas where an observed percentile falls
+#'   outside the confidence interval of the corresponding simulated percentile
+#'   (the "red areas" in Monolix VPCs). For \code{vpc_cens()} and
+#'   \code{vpc_cat()}, this is the observed fraction (below LOQ, or per
+#'   category) compared to the CI of the simulated fraction. Styled with the
+#'   \code{outlier_fill} and \code{outlier_alpha} elements of
+#'   \code{vpc_theme}.
 #' @param vpc_theme theme to be used in VPC. Expects list of class vpc_theme created with function vpc_theme()
 #' @param smooth "smooth" the VPC (connect bin midpoints) or show bins as rectangular boxes. Default is TRUE.
 #' @param log_x Boolean indicting whether x-axis should be shown as logarithmic. Default is FALSE.
@@ -94,21 +102,20 @@ plot_vpc_helper.vpcdb_continuous <- function(db, ...,
                                              verbose = FALSE) {
   if(!is.null(db$stratify)) {
     ## rename "strat" to original stratification variable names
+    ## (unless the data already have columns with these names, e.g. for
+    ## color stratification in `vpc_cens()`)
     if(length(db$stratify) == 1) {
-      if(!is.null(db$aggr_obs)) colnames(db$aggr_obs)[match("strat", colnames(db$aggr_obs))] <- db$stratify[1]
-      if(!is.null(db$vpc_dat)) colnames(db$vpc_dat)[match("strat", colnames(db$vpc_dat))] <- db$stratify[1]
+      db$aggr_obs <- rename_strat_column(db$aggr_obs, "strat", db$stratify[1])
+      db$vpc_dat <- rename_strat_column(db$vpc_dat, "strat", db$stratify[1])
     }
     if(length(db$stratify) == 2) {
-      if(!is.null(db$aggr_obs)) {
-        colnames(db$aggr_obs)[match("strat1", colnames(db$aggr_obs))] <- db$stratify[1]
-        colnames(db$aggr_obs)[match("strat2", colnames(db$aggr_obs))] <- db$stratify[2]
-      }
-      if(!is.null(db$vpc_dat)) {
-        colnames(db$vpc_dat)[match("strat1", colnames(db$vpc_dat))] <- db$stratify[1]
-        colnames(db$vpc_dat)[match("strat2", colnames(db$vpc_dat))] <- db$stratify[2]
+      for (i in 1:2) {
+        db$aggr_obs <- rename_strat_column(db$aggr_obs, paste0("strat", i), db$stratify[i])
+        db$vpc_dat <- rename_strat_column(db$vpc_dat, paste0("strat", i), db$stratify[i])
       }
     }
   }
+  bin_sep <- bin_separators_data(db)
   if (!is.null(db$sim) && is.factor(db$vpc_dat$bin)) {
     db$vpc_dat$bin_mid <- db$vpc_dat$bin
   }
@@ -145,10 +152,19 @@ plot_vpc_helper.vpcdb_continuous <- function(db, ...,
       vpc_theme=vpc_theme,
       what="q95"
     ) +
+    geom_outlier_areas_continuous(
+      data=db,
+      show=isTRUE(show$outlier_areas),
+      smooth=smooth,
+      log_x=log_x,
+      log_y=log_y,
+      vpc_theme=vpc_theme
+    ) +
     geom_obs_median_continuous(data=db, show=show$obs_median, vpc_theme=vpc_theme) +
     geom_obs_ci_continuous(data=db, show=show$obs_ci, vpc_theme=vpc_theme) +
     geom_obs_dv_continuous(data=db, show=show$obs_dv, vpc_theme=vpc_theme) +
-    geom_bin_sep(bins=db$bins, show=show$bin_sep, vpc_theme=vpc_theme) +
+    geom_bin_sep(bins=bin_sep, show=show$bin_sep, vpc_theme=vpc_theme, color=db$stratify_color[1]) +
+    guides_stratify_color(data=db) +
     ggplot2::labs(
       # While title is not always used, it defaults to NULL which causes no
       # title to display.
@@ -243,7 +259,11 @@ plot_vpc_helper.vpcdb_time_to_event <- function(db, ...,
 #' @export
 ggplot.vpcdb_continuous <- function(data = NULL, mapping = NULL, ..., environment = parent.frame()) {
   if (!is.null(data$sim)) {
-    pl <- ggplot2::ggplot(data$vpc_dat, ggplot2::aes(x=bin_mid, group=1))
+    if (is.null(data$stratify_color)) {
+      pl <- ggplot2::ggplot(data$vpc_dat, ggplot2::aes(x=bin_mid, group=1))
+    } else {
+      pl <- ggplot2::ggplot(data$vpc_dat, ggplot2::aes(x=bin_mid, group=.data[[data$stratify_color[1]]]))
+    }
   } else {
     pl <- ggplot2::ggplot(data$aggr_obs)
   }
@@ -292,12 +312,29 @@ NULL
 
 #' @describeIn vpc_ggplot Show rug plot of bin separators
 #' @param bins Numeric vector of bin separators (if logical value, geom_blank is
-#'   returned)
-geom_bin_sep <- function(bins, show, vpc_theme) {
+#'   returned), or a data.frame with the bin separators in column \code{x} and
+#'   the stratification columns (for bins that differ by stratum)
+#' @param color name of the color stratification variable (or \code{NULL})
+geom_bin_sep <- function(bins, show, vpc_theme, color = NULL) {
   ret <- ggplot2::geom_blank()
   if (show) {
     if(! (inherits(bins, "logical") && !bins) ) {
-      bdat <- data.frame(cbind(x = bins, y = NA))
+      if (is.data.frame(bins)) {
+        bdat <- bins
+        bdat$y <- NA
+      } else {
+        bdat <- data.frame(cbind(x = bins, y = NA))
+      }
+      if (!is.null(color) && color %in% names(bdat)) {
+        # bins differ by color stratum: color the separators accordingly
+        return(
+          ggplot2::geom_rug(
+            data=bdat,
+            sides = "t",
+            ggplot2::aes(x = x, y = y, group=NA, colour = .data[[color]])
+          )
+        )
+      }
       ret <-
         ggplot2::geom_rug(
           data=bdat,
@@ -308,6 +345,53 @@ geom_bin_sep <- function(bins, show, vpc_theme) {
     }
   }
   ret
+}
+
+#' Bin separators for plotting
+#'
+#' When bins are defined per stratum (\code{db$bins} is a list), returns a
+#' data.frame with the bin separators (\code{x}) and the stratification
+#' columns named as used for faceting. Otherwise returns \code{db$bins}.
+#' @param db vpcdb object
+#' @noRd
+bin_separators_data <- function(db) {
+  if (!is.list(db$bins)) return(db$bins)
+  strata <- names(db$bins)
+  strat <- rep(strata, lengths(db$bins))
+  x <- unlist(db$bins, use.names = FALSE)
+  vars <- unique(c(db$stratify, db$stratify_color))
+  if (length(vars) == 0) {
+    return(data.frame(x = x))
+  }
+  if (length(vars) == 1 && is.null(db$stratify_color)) {
+    # facet column is the (factor) `strat` column, renamed
+    bdat <- data.frame(strat = factor(strat, levels = strata[!is.na(strata)]), x = x)
+    colnames(bdat)[1] <- vars
+    return(bdat)
+  }
+  # look up the values of the stratification variables for each stratum
+  refs <- Filter(function(d) !is.null(d) && all(c("strat", vars) %in% names(d)), list(db$obs, db$sim))
+  if (length(refs) == 0) return(sort(unique(x)))
+  lookup <- do.call(rbind, lapply(refs, function(d) {
+    d <- as.data.frame(d)[, c("strat", vars), drop = FALSE]
+    d$key <- strat_key(d$strat)
+    d$strat <- NULL
+    unique(d)
+  }))
+  lookup <- lookup[!duplicated(lookup$key), , drop = FALSE]
+  idx <- match(strat_key(strat), lookup$key)
+  bdat <- data.frame(x = x)
+  for (v in vars) bdat[[v]] <- lookup[[v]][idx]
+  bdat
+}
+
+#' Rename a stratification column, unless the target name already exists
+#' @noRd
+rename_strat_column <- function(dat, from, to) {
+  if (!is.null(dat) && from %in% colnames(dat) && !to %in% colnames(dat)) {
+    colnames(dat)[match(from, colnames(dat))] <- to
+  }
+  dat
 }
 
 #' @describeIn vpc_ggplot Generate hlines for the lloq/uloq
@@ -337,15 +421,20 @@ geom_obs_cens_dat_tte <- function(data) {
 #' @describeIn vpc_ggplot Show confidence interval for observed, continuous data
 geom_obs_ci_continuous <- function(data, show, vpc_theme) {
   if (show & !is.null(data$obs) && !is.null(data$aggr_obs[["obs5"]])) {
-    ggplot2::geom_ribbon(
-      data=data$aggr_obs,
-      ggplot2::aes(x=bin_mid, ymin=obs5, ymax=obs95),
-      colour=vpc_theme$obs_ci_color,
-      fill=NA,
-      linetype=vpc_theme$obs_ci_linetype,
-      linewidth=vpc_theme$obs_ci_linewidth,
-      outline.type="both"
-    )
+    # Draw lower and upper percentiles as separate lines (not as a ribbon
+    # outline) so that a censored (NA) value in one percentile does not hide
+    # the other percentile in that bin (#122). `na.rm = TRUE` keeps interior
+    # NAs as gaps in the line without a warning.
+    lapply(c("obs5", "obs95"), function(col) {
+      ggplot2::geom_line(
+        data=data$aggr_obs,
+        ggplot2::aes(x=bin_mid, y=.data[[col]]),
+        colour=vpc_theme$obs_ci_color,
+        linetype=vpc_theme$obs_ci_linetype,
+        linewidth=vpc_theme$obs_ci_linewidth,
+        na.rm=TRUE
+      )
+    })
   } else {
     ggplot2::geom_blank()
   }
@@ -366,11 +455,12 @@ geom_obs_ci_tte <- function(data, show, vpc_theme) {
   }
 }
 
-#' @describeIn vpc_ggplot Show observed data points
+#' @describeIn vpc_ggplot Show observed data points (censored values, stored
+#'   as \code{-Inf}/\code{Inf} or \code{NA}, are not shown)
 geom_obs_dv_continuous <- function(data, show, vpc_theme) {
   if(show & !is.null(data$obs)) {
     ggplot2::geom_point(
-      data=data$obs,
+      data=data$obs[!is.na(data$obs$dv) & !is.infinite(data$obs$dv), , drop = FALSE],
       ggplot2::aes(x=idv, y = dv),
       size=vpc_theme$obs_size,
       colour=vpc_theme$obs_color,
@@ -420,7 +510,15 @@ geom_obs_km <- function(data) {
 
 #' @describeIn vpc_ggplot Show observed median line for continuous data
 geom_obs_median_continuous <- function(data, show, vpc_theme) {
-  if (show & !is.null(data$aggr_obs)) {
+  if (show & !is.null(data$aggr_obs) & !is.null(data$stratify_color)) {
+    color <- data$stratify_color[1]
+    ggplot2::geom_line(
+      data=data$aggr_obs,
+      ggplot2::aes(x=bin_mid, y=obs50, colour=.data[[color]], group=.data[[color]]),
+      linetype=vpc_theme$obs_median_linetype,
+      linewidth=vpc_theme$obs_median_linewidth
+    )
+  } else if (show & !is.null(data$aggr_obs)) {
     ggplot2::geom_line(
       data=data$aggr_obs,
       ggplot2::aes(x=bin_mid, y=obs50),
@@ -481,7 +579,14 @@ geom_sim_median_tte <- function(data, show, smooth) {
 #' @describeIn vpc_ggplot Show simulated median confidence interval for
 #'   continuous data
 geom_sim_median_ci_continuous <- function(data, show, smooth, vpc_theme) {
-  if (show & !is.null(data$sim)) {
+  if (show & !is.null(data$sim) & !is.null(data$stratify_color)) {
+    color <- data$stratify_color[1]
+    if (smooth) {
+      ggplot2::geom_ribbon(ggplot2::aes(x=bin_mid, ymin=q50.low, ymax=q50.up, fill=.data[[color]]), alpha=vpc_theme$sim_median_alpha)
+    } else {
+      ggplot2::geom_rect(ggplot2::aes(xmin=bin_min, xmax=bin_max, ymin=q50.low, ymax=q50.up, fill=.data[[color]]), alpha=vpc_theme$sim_median_alpha)
+    }
+  } else if (show & !is.null(data$sim)) {
     if (smooth) {
       ggplot2::geom_ribbon(ggplot2::aes(x=bin_mid, ymin=q50.low, ymax=q50.up), alpha=vpc_theme$sim_median_alpha, fill = vpc_theme$sim_median_fill)
     } else {
@@ -615,6 +720,44 @@ geom_sim_pi_ci_continuous <- function(data, show, smooth, vpc_theme, what=c("q5"
           alpha=vpc_theme$sim_pi_alpha,
           fill = vpc_theme$sim_pi_fill
         )
+    }
+  }
+  ret
+}
+
+#' @describeIn vpc_ggplot Show areas where the observed percentiles fall
+#'   outside the confidence interval of the simulated percentiles (continuous
+#'   data)
+geom_outlier_areas_continuous <- function(data, show, smooth, vpc_theme, log_x = FALSE, log_y = FALSE) {
+  ret <- ggplot2::geom_blank()
+  if (show && !is.null(data$sim) && !is.null(data$obs)) {
+    areas <- calc_outlier_areas(
+      vpc_dat = data$vpc_dat,
+      aggr_obs = data$aggr_obs,
+      smooth = smooth,
+      log_x = log_x,
+      log_y = log_y
+    )
+    if (!is.null(areas)) {
+      fill <- if (is.null(vpc_theme$outlier_fill)) "#dd0000" else vpc_theme$outlier_fill
+      alpha <- if (is.null(vpc_theme$outlier_alpha)) 0.5 else vpc_theme$outlier_alpha
+      if (smooth) {
+        ret <- ggplot2::geom_ribbon(
+          data = areas,
+          mapping = ggplot2::aes(x = x, ymin = ymin, ymax = ymax, group = group),
+          inherit.aes = FALSE,
+          fill = fill,
+          alpha = alpha
+        )
+      } else {
+        ret <- ggplot2::geom_rect(
+          data = areas,
+          mapping = ggplot2::aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax, group = group),
+          inherit.aes = FALSE,
+          fill = fill,
+          alpha = alpha
+        )
+      }
     }
   }
   ret
